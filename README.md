@@ -57,7 +57,7 @@ Recognition runs locally. There is no OCR API, telemetry or per-page fee. The op
 
 OCR cannot guarantee exact transcription, layout or complete recovery. Damaged scans, complex footnotes, right-to-left book binding, artistic fonts, Arabic and mixed scripts require review. Automated tests cover the English OCR engine, Word export, cache compatibility and command states in Linux. Actual macOS GUI and full multilingual recognition require testing on target hardware.
 
-Dependencies include Tesseract, Python/Tk, Pillow, python-docx and PyMuPDF; comply with their applicable licenses (PyMuPDF: AGPL/commercial). The Mac release contains the runnable application and guides; GitHub's automatically generated "Source code" archive is a snapshot of the repository, not the Mac installer.
+Dependencies include Tesseract, Python/Tk, Pillow, python-docx and PyMuPDF. The application is provided under [GNU AGPL v3](LICENSE); see [third-party notices](THIRD_PARTY_NOTICES.md). This repository now contains the application code and a complete source archive for v1.0.3, including the matching historical v1.0.2 source. The v1.0.3 Mac archive includes the license and notices. Earlier release archives predate this documentation.
 
 ## Azərbaycanca
 
@@ -73,3 +73,15 @@ Taranmış kitapları düzenlenebilir Word belgelerine dönüştürün. Tanıma 
 
 ---
 Book OCR · scanned PDF OCR · PDF to DOCX · book digitization · Azerbaijani OCR · Turkish OCR · Russian OCR · Arabic OCR · offline OCR · macOS · Tesseract
+
+
+## Source build
+
+Download and extract the complete [source ZIP](Book-OCR-Studio-1.0.3-Source.zip), install dependencies as described above, then run `python3 app.py` from the extracted source directory. Create a Mac ZIP with `python3 build_release.py`; optional Apple signing requires a valid Developer ID and notary profile. The application source and original project documentation are AGPL v3; third-party components retain their own licenses. This update does not change the OCR engine or project cache format of v1.0.2.
+
+- [Privacy and local data](PRIVACY.md)
+- [Third-party licenses and notices](THIRD_PARTY_NOTICES.md)
+- [Responsible use and limitations](DISCLAIMER.md)
+- [Security reporting](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
