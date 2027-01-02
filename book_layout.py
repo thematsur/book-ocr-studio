@@ -63,7 +63,7 @@ def rect(l,w,h):
     return [max(0,l.x/w-.006),max(0,l.y/h-.006),min(1,right(l)/w+.006),min(1,l.bottom/h+.006)]
 def rtl(t):
     letters=[x for x in t if x.isalpha()]
-    return bool(letters and sum(bool(ARABIC.match(x)) for x in letters)/len(letters)>.6)
+    return bool(letters and sum(bool(ARABIC.match(x)) for x in letters)/len(letters)>.82)
 
 def group_lines(lines,width,height,language,note_ids,symbols=None,barriers=()):
     if not lines:return [],[],[],set()
@@ -104,7 +104,7 @@ def group_lines(lines,width,height,language,note_ids,symbols=None,barriers=()):
         new=prev and (gap>main*1.02 or gap<-main*.7 or isolated_title or (block_change and (gap>main*.40 or prev_short or abs(l.x-prev.x)>main*.7)) or (gap>main*.22 and l.x-prev.x>main*1.1 and prev_short))
         if prev and prev_short and l.x>left+main*.9 and l.x>prev.x+main*.7 and right(l)>end-span*.16 and len(l.words)>=4:new=True
         if caps_cont and not (cite or previous_cite):new=False
-        if prev and (roman or list_re.match(l.text) or cite or previous_cite or separated(rect(prev,width,height),rect(l,width,height))):new=True
+        if prev and (roman or list_re.match(l.text) or cite or previous_cite or rtl(prev.text)!=rtl(l.text) or separated(rect(prev,width,height),rect(l,width,height))):new=True
         if new:groups.append(current);current=[]
         current.append(l)
     if current:groups.append(current)
@@ -126,6 +126,8 @@ def group_lines(lines,width,height,language,note_ids,symbols=None,barriers=()):
         raw=" ".join(tx); date=bool(DATE.match(raw)); short=len(raw)<155 and len(g)<=3
         big=gh>main*1.22
         heading=short and sum(ch.isalpha() for ch in raw)>=4 and not date and not c.MARKER.search(raw) and (bool(lesson_re.fullmatch(raw)) or bool(re.match(r"^\s*[IVXLCDM]+[.)]\s+",raw)) or (big and (centered or idx==0 or raw.isupper())) or (raw.isupper() and len(raw)>3 and (centered or idx==0)))
+        if ARABIC.search(raw) and language.split("+")[0]!="ara":heading=False
+        if language.split("+")[0] in ("aze","tur","eng") and re.search(r"[\u0400-\u052f]",raw):heading=False
         verse=verse_page and g in candidates and not heading and not date and not list_re.match(raw)
         # Preserve similarly short centered multi-line quotations without collapsing lines.
         quote=not heading and not verse and not list_re.match(raw) and short and (centered or right_aligned) and (idx<3 or len(g)>1)
@@ -247,3 +249,4 @@ def residual_regions(im,lines,zones):
         if len(points)<4:continue
         out.append({"kind":"unread_region","rect":[max(0,(min(x for x,y in points)-.3)/nx),max(0,(min(y for x,y in points)-.3)/ny),min(1,(max(x for x,y in points)+1.3)/nx),min(1,(max(y for x,y in points)+1.3)/ny)]})
     return out if len(out)<=10 else [{"kind":"unread_region","rect":[0,0,1,1]}]
+

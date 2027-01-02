@@ -1,3 +1,11 @@
+# 1.0.4 — Mixed-script OCR and coverage — 2027-01-02
+- Separate Azerbaijani/Turkish Latin body OCR from Arabic-localization and Arabic-only recognition; no automatic Russian fallback in a Latin project.
+- Limit automatic Arabic regions to physical rows, merge fragmented glyph runs without crossing reliable Latin words, and retry uncertain Arabic rows independently.
+- Restore reliable neighboring Latin text from the first pass when a masking pass loses words; preserve reading order and avoid script-direction leakage.
+- Keep uncertain Arabic source images and review entries, including unlinked notes. OCR remains offline; accuracy is not guaranteed.
+- Cache v9 is separate from earlier projects; v8 user edits remain intact. Re-recognize to use the improved engine.
+- Regression tests include row separation, restoration, reading order and mixed-script direction. Mac GUI requires testing on hardware.
+
 # 1.0.3 — Source and licensing update — 2026-12-27
 
 - Provided source for versions 1.0.2 and 1.0.3 under AGPL v3; OCR engine and app behavior unchanged.
@@ -82,3 +90,4 @@
 - Local five-script OCR, automatic/manual spread splitting.
 - Four-language UI, scan / text review, native Word footnotes.
 - Resume cache, stop control, DOCX/TXT export and warning report.
+

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Book OCR Studio 1.0.3 — desktop editor for local book OCR."""
+"""Book OCR Studio 1.0.4 — desktop editor for local book OCR."""
 from __future__ import annotations
 import json, os, platform, queue, re, threading, sys, traceback, time, webbrowser, locale as system_locale
 from pathlib import Path
@@ -1139,3 +1139,4 @@ if __name__=="__main__":
         if len(sys.argv)==3 and sys.argv[1]=="--update-ready":
             app.after(500,lambda:updater.mark_ready(sys.argv[2]))
         app.mainloop()
+

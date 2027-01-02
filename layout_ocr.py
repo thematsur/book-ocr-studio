@@ -96,84 +96,229 @@ def photo_zones(im,lines):
         out.append(zone("image",rect,"photo_candidate"))
     return out
 
-def arabic_zones(lines,size):
-    """Separate suspect Arabic lines from Latin flow before the note classifier.
-    A single embedded Arabic word in an otherwise confident Latin line is left alone."""
-    ordered=sorted(lines,key=lambda l:(l.y,l.x));out=[]
-    for l in ordered:
-        letters=[x for x in l.text if x.isalpha()]
-        count=sum(bool(ARABIC.match(x)) for x in letters)
-        mean=statistics.mean(w.conf for w in l.words)
-        if count and (count>=max(2,len(letters)*.60) or (mean<55 and count>=max(2,len(letters)*.18))):
-            out.append(zone("arabic",line_rect(l,size,pad=.009),"arabic_candidate"))
-    # Adjacent lines of one Arabic quotation: preserve their relative order.
-    merged=[]
-    for z in out:
-        r=z["rect"]
-        if merged:
-            old=merged[-1]["rect"]
-            if r[1]-old[3]<.015 and r[1]>=old[1] and min(r[2],old[2])-max(r[0],old[0])>.08:
-                merged[-1]["rect"]=[min(old[0],r[0]),old[1],max(old[2],r[2]),max(old[3],r[3])]
-                continue
-        merged.append(z)
-    for z in merged:
-        r=z["rect"]
-        for l in ordered:
-            lr=line_rect(l,size,pad=.006)
-            if lr[1]<r[1] or lr[1]>r[3]+.008 or lr[3]<=r[3]:continue
-            if min(lr[2],r[2])-max(lr[0],r[0])<.06:continue
-            if statistics.mean(w.conf for w in l.words)<42 and len(l.words)<=8:
-                z["rect"]=r=[min(r[0],lr[0]),r[1],max(r[2],lr[2]),lr[3]]
-    return merged
+def script_stats(l):
+    letters=[ch for ch in l.text if ch.isalpha()]
+    n=len(letters)
+    return n,sum(bool(ARABIC.match(ch)) for ch in letters)/max(1,n),quality.confidence(l)
 
-def arabic_regions(primary, independent, size):
-    """Compare one Arabic-only pass with mixed OCR, favor original Arabic geometry.
-    Strong Latin lines veto new Arabic candidates; do not expand beyond the line.
-    """
+def latin_row(l,minimum=72):
+    """Recognized Latin evidence, not a language guess based on OCR confidence alone."""
+    n,frac,conf=script_stats(l)
+    return (n>=7 and frac<.04 and conf>=minimum and
+            not quality.CYR.search(l.text) and
+            sum(bool(quality.LAT.search(w.text)) and w.conf>=minimum-10 for w in l.words)>=2)
+
+def exact_word_rect(words,size,pad_x=.002,pad_y=.001):
     w,h=size
-    def band(l):
-        return line_rect(l,size,pad=.003)
-    def overlap(a,b):
-        return max(0,min(a[3],b[3])-max(a[1],b[1]))/max(.0001,min(a[3]-a[1],b[3]-b[1]))
-    def stats(l):
-        letters=[ch for ch in l.text if ch.isalpha()]
-        fraction=sum(bool(ARABIC.match(ch)) for ch in letters)/max(1,len(letters))
-        conf=statistics.mean([v.conf for v in l.words if v.conf>=0] or [0])
-        return len(letters),fraction,conf
+    return [max(0,min(q.x for q in words)/w-pad_x),
+            max(0,min(q.y for q in words)/h-pad_y),
+            min(1,max(q.x+q.w for q in words)/w+pad_x),
+            min(1,max(q.bottom for q in words)/h+pad_y)]
+
+def arabic_zones(lines,size):
+    """One physical row at a time. Never absorb the next weak Latin row."""
+    out=[]
+    for l in sorted(lines,key=lambda l:(l.y,l.x)):
+        n,frac,conf=script_stats(l)
+        if n<2 or frac<.18:continue
+        if frac<.60 and conf>=55:
+            # Mixed prose still gets an Arabic region if its Arabic words
+            # are individually identifiable. Do not turn the whole line into an image.
+            words=[v for v in l.words if script_stats(c.Line([v]))[1]>=.72]
+        elif frac>=.72:
+            words=[v for v in l.words if ARABIC.search(v.text) or (v.conf<65 and not quality.LAT.search(v.text))]
+        else:
+            words=[v for v in l.words if ARABIC.search(v.text)]
+        if not words:continue
+        # Multiple Arabic runs on the same row may have intervening Latin words.
+        groups=[]
+        for v in sorted(words,key=lambda q:q.x):
+            if groups and v.x-(groups[-1][-1].x+groups[-1][-1].w)<=max(l.h*1.3,2):
+                groups[-1].append(v)
+            else:groups.append([v])
+        for g in groups:
+            if not any(ARABIC.search(v.text) for v in g):continue
+            r=exact_word_rect(g,size)
+            if r[2]-r[0]>=.003 and r[3]-r[1]>=.003:
+                out.append(zone("arabic",r,"arabic_candidate"))
+    return out
+
+def arabic_regions(primary,independent,size,latin=None):
+    """Locate Arabic with mixed and Arabic-only evidence, protect independent Latin rows.
+
+    The region must remain on the physical Arabic row. Adjacent Latin words,
+    even weak ones, must not be used to expand an Arabic rectangle. Explicit
+    Arabic and Latin pieces of the same print row are handled separately.
+    """
+    w,h=size; latin=list(primary if latin is None else latin)
+    def band(l):return exact_word_rect(l.words,size)
+    def vo(a,b):return max(0,min(a[3],b[3])-max(a[1],b[1]))/max(.0001,min(a[3]-a[1],b[3]-b[1]))
+    def ho(a,b):return max(0,min(a[2],b[2])-max(a[0],b[0]))/max(.0001,min(a[2]-a[0],b[2]-b[0]))
+    def same(a,b):
+        return vo(a,b)>.52 and ho(a,b)>.18 and abs((a[1]+a[3]-b[1]-b[3])/2)<max(a[3]-a[1],b[3]-b[1])*.65
     candidates=arabic_zones(primary,size)
     for l in independent:
-        n,frac,conf=stats(l)
+        n,frac,conf=script_stats(l)
         if n<4 or frac<.90 or conf<43:continue
         r=band(l)
-        matching=[q for q in primary if overlap(band(q),r)>.52 and min(band(q)[2],r[2])-max(band(q)[0],r[0])>.015]
-        known=any(z["kind"]=="arabic" and overlap(z["rect"],r)>.5 and min(z["rect"][2],r[2])-max(z["rect"][0],r[0])>.015 for z in candidates)
-        # An independently recognized Arabic line may have been hallucinated as
-        # Latin / Cyrillic. Strong clean Latin is a reason not to replace it.
-        strong_latin=any(stats(q)[0]>=8 and stats(q)[1]<.08 and stats(q)[2]>=78
-                        and not re.search(r"[\u0400-\u04ff]",q.text)
-                        and sum(ch.isdigit() for ch in q.text)<3 for q in matching)
-        if strong_latin and not known:continue
-        if not known and conf<58 and not any(stats(q)[1]>.1 for q in matching):continue
-        # Expand horizontally to include fragments from the same physical row,
-        # but keep the Arabic-only vertical extent (no adjacent Latin lines).
-        for q in matching:
-            qr=band(q)
-            if overlap(qr,r)>.65 and stats(q)[2]<80:
-                r=[min(r[0],qr[0]),r[1],max(r[2],qr[2]),r[3]]
+        evidence=any(same(z["rect"],r) for z in candidates)
+        matching=[q for q in primary if same(band(q),r)]
+        # Pure Arabic OCR may produce plausible Arabic over genuine Latin print.
+        # The independent Latin pass must veto this unless the mixed pass also
+        # identifies Arabic glyphs at the very same location.
+        if not evidence and any(latin_row(q,75) and same(band(q),r) and
+                                ho(band(q),r)>.65 for q in latin):continue
+        if not evidence and conf<58 and not any(script_stats(q)[1]>.1 for q in matching):continue
         candidates.append(zone("arabic",r,"arabic_independent"))
-    # Consolidate overlapping or closely adjacent lines only if there is
-    # no intervening confidently recognized non-Arabic line.
-    merged=[]
+    out=[]
     for z in sorted(candidates,key=lambda a:(a["rect"][1],a["rect"][0])):
+        r=list(z["rect"]); center=(r[1]+r[3])/2
+        # Clip vertical padding to the physical neighbouring Latin ink.
+        # Weak Latin does not lose its protection merely because OCR failed.
+        for q in latin:
+            qr=band(q);n,frac,conf=script_stats(q)
+            if n<4 or frac>.08 or not quality.LAT.search(q.text) or ho(qr,r)<.15:continue
+            qc=(qr[1]+qr[3])/2
+            near=(abs(qc-center)>min(r[3]-r[1],qr[3]-qr[1])*.55)
+            if near and qc<center and qr[3]>r[1] and qr[3]<center:
+                r[1]=qr[3]
+            elif near and qc>center and qr[1]<r[3] and qr[1]>center:
+                r[3]=qr[1]
+            elif not near and latin_row(q,75):
+                # Same-row Latin on either side of a real Arabic run.
+                # Never extend horizontally to swallow it.
+                for word in q.words:
+                    if word.conf<78 or not quality.LAT.search(word.text):continue
+                    wr=exact_word_rect([word],size,0,0)
+                    if vo(wr,r)<.3 or ho(wr,r)<.1:continue
+                    mid=(wr[0]+wr[2])/2;rc=(r[0]+r[2])/2
+                    if mid<r[0]+(r[2]-r[0])*.26 and wr[2]<rc:r[0]=max(r[0],wr[2])
+                    elif mid>r[2]-(r[2]-r[0])*.26 and wr[0]>rc:r[2]=min(r[2],wr[0])
+        if r[2]-r[0]<.003 or r[3]-r[1]<.003:continue
+        # Consolidate only duplicate overlapping *same-row* candidates.
+        # Do not construct a bounding box over two rows and the intervening text.
+        hit=next((q for q in out if same(q["rect"],r) and
+                  vo(q["rect"],r)>.70 and ho(q["rect"],r)>.70),None)
+        if hit:
+            # Arabic-only OCR supplies precise row geometry; do not union
+            # the wider mixed OCR rectangle with the independent region.
+            if z["reason"]=="arabic_independent":hit.update(rect=r,reason=z["reason"])
+        else:out.append(zone("arabic",r,z["reason"]))
+    # Merge fragmented Arabic glyph runs into the same physical printed row,
+    # including unrecognized gaps, but never cross reliable Latin ink. The
+    # conservative guards are word-based: a mixed OCR line can contain both
+    # the last word of a Latin sentence and a neighboring Arabic quote.
+    guards=[]
+    for l in latin:
+        for v in l.words:
+            if v.conf>=85 and sum(ch.isalpha() for ch in v.text)>=3 and quality.LAT.search(v.text) and not (ARABIC.search(v.text) or quality.CYR.search(v.text)):
+                guards.append(exact_word_rect([v],size,0,0))
+    def blocked(r):
+        return any(vo(r,g)>.45 and ho(r,g)>.20 for g in guards)
+    merged=[]
+    for z in sorted(out,key=lambda q:((q["rect"][1]+q["rect"][3])/2,q["rect"][0])):
         r=z["rect"]
-        if merged:
-            a=merged[-1]["rect"]
-            between=any(a[3]<(q.y+q.bottom)/2/h<r[1] and stats(q)[1]<.1 and stats(q)[2]>=65 for q in primary)
-            if not between and r[1]-a[3]<.016 and min(a[2],r[2])-max(a[0],r[0])>.015:
-                merged[-1]["rect"]=[min(a[0],r[0]),min(a[1],r[1]),max(a[2],r[2]),max(a[3],r[3])]
-                continue
-        merged.append(z)
-    return merged
+        match=None
+        for q in reversed(merged):
+            t=q["rect"]
+            dy=abs((t[1]+t[3]-r[1]-r[3])/2)
+            v=max(t[3]-t[1],r[3]-r[1])
+            gap=max(0,max(t[0],r[0])-min(t[2],r[2]))
+            between=[min(t[0],r[0]),max(t[1],r[1]),max(t[2],r[2]),min(t[3],r[3])]
+            if vo(t,r)>.55 and dy<v*.45 and gap<max(.10,2*v*h/w) and not blocked(between):
+                match=q;break
+        if match:
+            t=match["rect"];match["rect"]=[min(t[0],r[0]),min(t[1],r[1]),max(t[2],r[2]),max(t[3],r[3])]
+        else:merged.append(dict(z,rect=list(r)))
+    result=[]
+    for z in merged:
+        r=list(z["rect"]);cy=(r[1]+r[3])/2
+        # Use the geometry of weak neighboring glyphs on this row to expand
+        # horizontally only. A strong Latin word is an absolute barrier.
+        row=[]
+        for l in latin:
+            for v in l.words:
+                t=exact_word_rect([v],size,0,0)
+                if v.conf<70 and vo(r,t)>.52 and abs((t[1]+t[3])/2-cy)<(r[3]-r[1])*.6:
+                    row.append(t)
+        for _ in range(3):
+            for t in row:
+                gap=max(0,max(r[0],t[0])-min(r[2],t[2]))
+                if gap>max(.038,(r[3]-r[1])*h/w*1.5):continue
+                proposal=[min(t[0],r[0]),r[1],max(t[2],r[2]),r[3]]
+                if not blocked(proposal):r=proposal
+        # Clip just the part of the region overlapping reliably recognized
+        # Latin words, even when the rest of the source line is low-confidence.
+        for g in guards:
+            if vo(r,g)<.22 or ho(r,g)<.10:continue
+            gc=(g[1]+g[3])/2
+            if gc<cy and g[3]<cy:r[1]=max(r[1],g[3])
+            elif gc>cy and g[1]>cy:r[3]=min(r[3],g[1])
+            elif g[2]<(r[0]+r[2])/2:r[0]=max(r[0],g[2])
+            elif g[0]>(r[0]+r[2])/2:r[2]=min(r[2],g[0])
+        if r[2]-r[0]>=.003 and r[3]-r[1]>=.003:result.append(zone("arabic",r,z["reason"]))
+    # Expansion can make previously separate candidates overlap. Prefer the
+    # larger same-row region so the same source glyph is not exported twice.
+    unique=[]
+    for z in sorted(result,key=lambda z:(z["rect"][2]-z["rect"][0])*(z["rect"][3]-z["rect"][1]),reverse=True):
+        r=z["rect"]
+        if not any(vo(q["rect"],r)>.75 and ho(q["rect"],r)>.85 and
+                   abs((q["rect"][1]+q["rect"][3]-r[1]-r[3])/2)<(r[3]-r[1])*.45
+                   for q in unique):unique.append(z)
+    return sorted(unique,key=lambda z:(z["rect"][1],z["rect"][0]))
+
+def rescue_latin_rows(initial,final,size,zones):
+    """Restore reliable first-pass words lost by a mask/segmentation pass.
+
+    Only geometric matches or gaps are used. A word inside an explicit Arabic,
+    image, footnote or exclusion rectangle is never copied into the body.
+    """
+    kept=list(final); restored=[]
+    def insert(l):
+        rx=max(v.x+v.w for v in l.words)
+        same_col=[(i,q) for i,q in enumerate(kept)
+                  if min(rx,max(v.x+v.w for v in q.words))-max(l.x,q.x)>min(rx-l.x,max(v.x+v.w for v in q.words)-q.x)*.15]
+        following=[(i,q) for i,q in same_col if q.y>=l.y]
+        if following:idx=min(following,key=lambda iq:iq[1].y-l.y)[0]
+        elif same_col:idx=max(same_col,key=lambda iq:iq[1].y)[0]+1
+        else:idx=next((i for i,q in enumerate(kept) if q.y>=l.y),len(kept))
+        kept.insert(idx,l)
+    def safe(w):
+        r=exact_word_rect([w],size,0,0)
+        return not any(quality.overlap(z["rect"],r)>.20 for z in zones)
+    def same_row(a,b):
+        return abs((a.y+a.bottom-b.y-b.bottom)/2)<=max(2,min(a.h,b.h)*.58)
+    for l in initial:
+        if not latin_row(l,75):continue
+        words=[v for v in l.words if safe(v) and v.conf>=72 and quality.LAT.search(v.text)]
+        if not words:continue
+        neighbors=[q for q in kept if same_row(l,q)]
+        # A real Arabic region creates a barrier; never join words across columns.
+        lrect=exact_word_rect(l.words,size,0,0)
+        candidates=[q for q in neighbors if quality.overlap(exact_word_rect(q.words,size,0,0),lrect)>.1 or
+                    max(q.x,l.x)-min(max(v.x+v.w for v in q.words),max(v.x+v.w for v in l.words))<l.h]
+        existing=[v for q in neighbors for v in q.words]
+        missing=[v for v in words if not any(quality.overlap(exact_word_rect([q],size,0,0),exact_word_rect([v],size,0,0))>.25
+                                             or (abs(q.x-v.x)<max(2,v.h*.25) and q.text==v.text)
+                                             for q in existing)]
+        if not missing:continue
+        if not candidates and len(missing)<2 and sum(len(v.text) for v in missing)<8:continue
+        if candidates:
+            # Reinsert into the closest line only if no protected region lies
+            # between the two sets of words.
+            q=min(candidates,key=lambda a:abs(a.x-l.x))
+            rr=exact_word_rect(q.words,size,0,0)
+            safe_to_join=not any(z["kind"]=="arabic" and
+                min(rr[2],lrect[2])<z["rect"][2] and max(rr[0],lrect[0])>z["rect"][0] and
+                max(rr[1],z["rect"][1])<min(rr[3],z["rect"][3]) for z in zones)
+            if safe_to_join:
+                for v in missing:v.line=q.words[0].line
+                q.words=sorted(q.words+missing,key=lambda v:v.x)
+            else:insert(c.Line(missing))
+        else:insert(c.Line(missing))
+        restored.extend(v.text for v in missing)
+    # Only reorder when recovery actually occurs; preserve ordinary multi-column ordering.
+    return kept,restored
 
 def rotated_rect(rect,size,angle):
     """Map a normalized rectangle through a PIL rotation (expand=False)."""
@@ -359,11 +504,15 @@ def recognize(pdf,leaf,language,dpi,stop,enhance=True,psm=3,data=None,zones=None
     # Check available language models once per leaf; never require additional downloads.
     try: available=c.installed_languages(data)
     except (RuntimeError,OSError,ValueError):available=[]
-    russian_available=language.split("+")[0] in ("aze","tur","eng") and "rus" in available
-    # Azerbaijani/Turkish books frequently contain Arabic quotations. Auto-enable
-    # the installed model, without downloading anything or blocking if absent.
-    if language in ("aze","tur") and "ara" in available and not manual:
-        language += "+ara"
+    requested=language.split("+");base=requested[0]
+    # Never send Azerbaijani Latin to the Russian recognizer merely because
+    # a low-confidence OCR result looks Cyrillic. Russian remains selectable.
+    russian_available=base in ("aze","tur","eng") and "rus" in requested[1:] and "rus" in available
+    want_arabic=base!="ara" and ("ara" in requested[1:] or (base in ("aze","tur") and "ara" in available))
+    # All normal body and note OCR must use the selected primary script.
+    # Mixed recognition is evidence for localization only, never body text.
+    language=base
+    mixed_lines=[]
     def retry_russian(l,source,limit):
         if not russian_available or not limit[0] or not quality.cyrillic_candidate(l.text):return None
         limit[0]-=1
@@ -392,25 +541,15 @@ def recognize(pdf,leaf,language,dpi,stop,enhance=True,psm=3,data=None,zones=None
     else:
         lines,_=read(clean,psm)
         special=embedded_images(pdf,leaf)
-        if "ara" in language.split("+") and language!="ara":
-            # Independent full-page pass catches Arabic rows even where mixed
-            # recognition reports confident-looking gibberish or no words.
+        if want_arabic:
+            # Three independent roles: Latin body, mixed script localization,
+            # Arabic-only localization. A failed pass never removes base text.
             try:
+                mixed_lines,_=read(clean,psm,False,base+"+ara")
                 independent,_=read(clean,psm,False,"ara")
             except c.Cancelled:raise
-            except (RuntimeError,FileNotFoundError):independent=[];independent_failed=True
-            special+=arabic_regions(lines,independent,im.size)
-            # Probe at most six poorly recognized isolated lines with no Arabic glyphs.
-            # A confident Arabic-only result is required before switching the region.
-            suspect=[l for l in lines if not ARABIC.search(l.text) and 1<=len(l.words)<=12 and statistics.mean(w.conf for w in l.words)<46 and not any(contains(z["rect"],l,im.size) for z in special)]
-            for l in sorted(suspect,key=lambda l:statistics.mean(w.conf for w in l.words))[:6]:
-                rect=line_rect(l,im.size,pad=.012); crop=render_region(pdf,leaf,rect,dpi=max(dpi,500),max_side=2800)
-                try:
-                    ls,_=read(crop,7,True,"ara");text,good=arabic_result(ls)
-                    if good:
-                        z=zone("arabic",rect,"arabic_probe");special.append(z);arabic_probes[tuple(z["rect"])]=(text,good)
-                except c.Cancelled:raise
-                except (RuntimeError,FileNotFoundError):break
+            except (RuntimeError,OSError):independent=[];independent_failed=True
+            special+=arabic_regions(mixed_lines,independent,im.size,latin=lines)
         selected=detect(clean,lines,frames,special)
         table_candidate=quality.numeric_table(lines,im.size)
         if table_candidate and not any(z["kind"] in ("image","table","arabic","note") and intersection(z["rect"],table_candidate["rect"])>.18 for z in selected):
@@ -431,8 +570,8 @@ def recognize(pdf,leaf,language,dpi,stop,enhance=True,psm=3,data=None,zones=None
     recovery=[{"kind":"footer_candidate","text":z["text"],"rect":z["rect"]} for z in ignored_text if z["reason"] in ("footer_candidate","running_header") and z["text"]]
     if not manual:recovery.extend(residual_regions(clean,lines,selected))
     initial_lines=copy.deepcopy(lines)
-    if not manual and "ara" in language.split("+"):
-        for l in initial_lines:
+    if not manual and want_arabic:
+        for l in mixed_lines:
             if ARABIC.search(l.text) and not any(z["kind"]=="arabic" and contains(z["rect"],l,im.size) for z in selected):
                 recovery.append({"kind":"mixed_script_original","rect":line_rect(l,im.size),"text":l.text})
     excluded=[z for z in selected if z["kind"]!="text"]
@@ -443,8 +582,16 @@ def recognize(pdf,leaf,language,dpi,stop,enhance=True,psm=3,data=None,zones=None
             try:
                 if tuple(z["rect"]) in arabic_probes:text,good=arabic_probes[tuple(z["rect"])]
                 else:
-                    ls,angle=read(crop,6,True,"ara")
+                    if manual:
+                        ls,angle=read(crop,6,True,"ara")
+                    else:
+                        padded=ImageOps.expand(crop,border=12,fill=255)
+                        ls,angle=read(padded,7,False,"ara")
                     text,good=arabic_result(ls)
+                    if not manual and not good:
+                        alt,_=read(padded,6,False,"ara")
+                        other,accepted=arabic_result(alt)
+                        if accepted or (other and not text):text,good=other,accepted
             except c.Cancelled:raise
             except (RuntimeError,FileNotFoundError):text,good="",False
             if good:
@@ -583,6 +730,12 @@ def recognize(pdf,leaf,language,dpi,stop,enhance=True,psm=3,data=None,zones=None
         angles.append(angle);body_angle=angle
         if manual or angle or any(z["kind"] in ("image","arabic","table") for z in excluded):lines,_=read(skewed,psm,lang=language)
         else:lines=[l for l in lines if not any(contains(z["rect"],l,im.size) for z in excluded)]
+    if not manual and want_arabic and any(z["kind"]=="arabic" for z in excluded):
+        first=copy.deepcopy(initial_lines)
+        if body_angle:original_line_geometry(first,im.size,-body_angle)
+        masks=[dict(z,rect=rotated_rect(z["rect"],im.size,body_angle)) for z in excluded]
+        lines,restored=rescue_latin_rows(first,lines,im.size,masks)
+        if restored:warnings.append("adjacent_latin_restored")
     if ids and not manual:
         # Re-read actual raised glyphs only when their source geometry shows
         # a superscript. The engine may mistake a tiny 1 or 2 for a quote.
@@ -616,6 +769,31 @@ def recognize(pdf,leaf,language,dpi,stop,enhance=True,psm=3,data=None,zones=None
                     digit="".join(q.text for q in ls)
                     if digit in ids and ls and min(quality.confidence(q) for q in ls)>=70:
                         word.text=word.text[:-1]+digit.translate(superdigits)
+    if not manual and base in ("aze","tur","eng"):
+        source=masked.rotate(body_angle,resample=Image.Resampling.BICUBIC,fillcolor=255) if body_angle else masked
+        retry_budget=8
+        repaired=[]
+        for l in lines:
+            if retry_budget and quality.CYR.search(l.text) and not ARABIC.search(l.text):
+                retry_budget-=1
+                r=quality.bounds(l,source.size,pad=.002)
+                box=pixel_rect(r,source.size); crop=source.crop(box)
+                if crop.height<90:crop=crop.resize((max(1,round(crop.width*90/crop.height)),90),Image.Resampling.LANCZOS)
+                try:ls,_=read(crop,7,False,base)
+                except c.Cancelled:raise
+                except (RuntimeError,OSError):ls=[]
+                alt=" ".join(q.text for q in ls)
+                if ls and not quality.CYR.search(alt) and quality.LAT.search(alt) and .75<=len(alt)/max(1,len(l.text))<=1.3 and statistics.mean(quality.confidence(q) for q in ls)>=max(78,quality.confidence(l)+4):
+                    ox,oy,x1,y1=box
+                    for ln in ls:
+                        for word in ln.words:
+                            sx=(x1-ox)/crop.width;sy=(y1-oy)/crop.height
+                            word.x=round(ox+word.x*sx);word.y=round(oy+word.y*sy)
+                            word.w=max(1,round(word.w*sx));word.h=max(1,round(word.h*sy))
+                            word.line=l.words[0].line;word.chars=[]
+                    l=c.Line([word for ln in ls for word in ln.words])
+            repaired.append(l)
+        lines=repaired
     if russian_available and not manual:
         retry_budget=[6]; adjusted=[]
         body_source=masked.rotate(body_angle,resample=Image.Resampling.BICUBIC,fillcolor=255) if body_angle else masked
@@ -787,3 +965,4 @@ def read_table(im,read):
             if row is not None and col is not None:rows[row][col].append(word.text)
     result=[[" ".join(cell) for cell in row] for row in rows]
     return result if any(t.strip() for row in result for t in row) else None
+

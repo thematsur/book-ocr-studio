@@ -8,9 +8,9 @@ from typing import Callable
 import fitz
 from PIL import Image, ImageOps
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 LANGUAGES = ("aze", "aze_cyrl", "tur", "eng", "rus", "ara")
-CACHE_VERSION = 8
+CACHE_VERSION = 9
 SUPERSCRIPTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 MARKER = re.compile(r"\[fn:(\d{1,3})\]")
 NOTE_START = re.compile(r"^\s*(?:\[(\d{1,3})\]|\((\d{1,3})\)|(\d{1,3})[.)]?|([⁰¹²³⁴⁵⁶⁷⁸⁹]+))\s+(.+)$")
@@ -329,3 +329,4 @@ class Project:
         from header_review import confirm_headers
         self.header_updates=confirm_headers(self,leaf)
         return self.get(leaf)
+

@@ -49,7 +49,7 @@ The app is not Apple-notarized. The one-time installer may require normal first-
 4. **Review.** Edit text and notes, check pages flagged for review. A manual note uses `1 | note text` and a corresponding `[fn:1]` in the body. Unmatched notes and uncertain material remain in a labelled recovery appendix rather than being assigned a guessed location.
 5. **Export.** Choose Word or plain text. Word preferences are remembered for the next export.
 
-The original PDF is not overwritten. Opening the same PDF with the same OCR settings resumes existing results. Changes to OCR settings open a separate cache; version 1.0.2 keeps the v8 cache of 1.0.1.
+The original PDF is not overwritten. Opening the same PDF with the same OCR settings resumes existing results. Changes to OCR settings open a separate cache; version 1.0.4 uses a new v9 cache for revised recognition. Existing v8 projects and edits are retained; re-recognize a book to benefit from the new engine.
 
 ## Privacy and limitations
 
@@ -57,7 +57,7 @@ Recognition runs locally. There is no OCR API, telemetry or per-page fee. The op
 
 OCR cannot guarantee exact transcription, layout or complete recovery. Damaged scans, complex footnotes, right-to-left book binding, artistic fonts, Arabic and mixed scripts require review. Automated tests cover the English OCR engine, Word export, cache compatibility and command states in Linux. Actual macOS GUI and full multilingual recognition require testing on target hardware.
 
-Dependencies include Tesseract, Python/Tk, Pillow, python-docx and PyMuPDF. The application is provided under [GNU AGPL v3](LICENSE); see [third-party notices](THIRD_PARTY_NOTICES.md). This repository now contains the application code and a complete source archive for v1.0.3, including the matching historical v1.0.2 source. The v1.0.3 Mac archive includes the license and notices. Earlier release archives predate this documentation.
+Dependencies include Tesseract, Python/Tk, Pillow, python-docx and PyMuPDF. The application is provided under [GNU AGPL v3](LICENSE); see [third-party notices](THIRD_PARTY_NOTICES.md). The application code and complete source archives are available from the corresponding releases. Mac archives include the license and notices. Earlier release archives predate this documentation.
 
 ## Azərbaycanca
 
@@ -77,7 +77,7 @@ Book OCR · scanned PDF OCR · PDF to DOCX · book digitization · Azerbaijani O
 
 ## Source build
 
-Download and extract the complete [source ZIP](Book-OCR-Studio-1.0.3-Source.zip), install dependencies as described above, then run `python3 app.py` from the extracted source directory. Create a Mac ZIP with `python3 build_release.py`; optional Apple signing requires a valid Developer ID and notary profile. The application source and original project documentation are AGPL v3; third-party components retain their own licenses. This update does not change the OCR engine or project cache format of v1.0.2.
+Download and extract the complete [source ZIP](https://github.com/thematsur/book-ocr-studio/releases/latest), install dependencies as described above, then run `python3 app.py` from the extracted source directory. Create a Mac ZIP with `python3 build_release.py`; optional Apple signing requires a valid Developer ID and notary profile. The application source and original project documentation are AGPL v3; third-party components retain their own licenses. Version 1.0.4 separates Latin body recognition and Arabic region recognition, guards adjacent Latin words, and uses a separate cache (v9). Uncertain Arabic is preserved for review rather than silently guessed.
 
 - [Privacy and local data](PRIVACY.md)
 - [Third-party licenses and notices](THIRD_PARTY_NOTICES.md)
@@ -85,3 +85,4 @@ Download and extract the complete [source ZIP](Book-OCR-Studio-1.0.3-Source.zip)
 - [Security reporting](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
+

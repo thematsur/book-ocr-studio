@@ -2,7 +2,7 @@
 import shutil, tempfile, zipfile, plistlib, subprocess, sys, argparse
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-VERSION="1.0.3"
+VERSION="1.0.4"
 def build(dest, identity=None, notary_profile=None):
     if bool(identity)!=bool(notary_profile):
         raise ValueError("Both Developer ID identity and notary keychain profile are required")
@@ -62,3 +62,4 @@ if __name__=="__main__":
     cli.add_argument("--notary-profile")
     args=cli.parse_args()
     build(args.dest,args.sign_identity,args.notary_profile)
+
